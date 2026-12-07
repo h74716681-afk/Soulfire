@@ -997,7 +997,7 @@ async function renderLudoMatch(id){
   const mine=Number(m.turn_player_id)===me;
   const elapsed=(Date.now()-new Date(m.turn_started_at).getTime())/1000;
   const remaining=Math.max(0,15-Math.floor(elapsed));
-  $('#ludoGameInfo').textContent='Match #'+m.id+' · '+(mine?'YOUR TURN':'OPPONENT TURN')+' · Player '+m.player1_id+' vs '+m.player2_id;
+  $('#ludoGameInfo').textContent='Match #'+m.id+' · '+(m.status!=='active'?'MATCH COMPLETE':mine?'YOUR TURN':'OPPONENT TURN')+' · Player '+m.player1_id+' vs '+m.player2_id;
   $('#ludoDice').textContent=m.state.last_event||'Roll the dice.';
   $('#ludoClock').textContent=m.status==='active'?'Turn timer: '+remaining+'s':(m.winner_id?'Winner: Player '+m.winner_id:'Match finished');
   $('#ludoBoard').innerHTML='<div class="ludo-board-wrap">'+ludoBoardSvg(m)+'</div><div class="ludo-board-caption"><span>🔴 Player 1</span><span>🔵 Player 2</span></div>';
@@ -1017,8 +1017,11 @@ async function refreshLudoStatus(){
    const matchId=r.match.id; box.textContent='Match found! Match #'+matchId;
    await renderLudoMatch(matchId);
   }else if(r.state==='waiting'){
-   box.textContent='Searching for opponent · queue position '+(r.queue_position||'…')+' · active matches '+r.active_matches+'/2';
+   box.textContent='Searching for opponent · queue position '+(r.queue_position||'…')+' · active matches '+(r.active_matches??'')+'/2';
    $('#ludoGame').style.display='none';
+  }else if(r.state==='finished'){
+   box.textContent=r.match.winner_id?'Match complete · Winner: Player '+r.match.winner_id:'Match complete';
+   await renderLudoMatch(r.match.id);
   }else{
    box.textContent='Ready to play · active matches '+r.active_matches+'/2';
    $('#ludoGame').style.display='none';
