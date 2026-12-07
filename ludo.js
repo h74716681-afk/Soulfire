@@ -67,7 +67,7 @@ async function promoteWaiting(pool) {
     while(true) {
       const active=await c.query("SELECT COUNT(*)::int AS n FROM ludo_matches WHERE status='active'");
       if(active.rows[0].n>=MAX_ACTIVE) break;
-      const pair=await c.query("SELECT q.id,q.player_id,p.coins FROM ludo_queue q JOIN players p ON p.id=q.player_id WHERE q.status='waiting' ORDER BY q.created_at,q.id FOR UPDATE OF q SKIP LOCKED LIMIT 2");
+      const pair=await c.query("SELECT q.id,q.player_id,p.coins FROM ludo_queue q JOIN players p ON p.id=q.player_id WHERE q.status='waiting' ORDER BY q.created_at,q.id LIMIT 2 FOR UPDATE OF q SKIP LOCKED");
       if(pair.rowCount<2) break;
       const ids=pair.rows.map(x=>Number(x.player_id));
       if(pair.rows.some(x=>Number(x.coins)<ENTRY)) {
@@ -117,7 +117,7 @@ function registerLudo(app, pool, auth) {
       await c.query("INSERT INTO ludo_queue(player_id,status) VALUES($1,'waiting') ON CONFLICT(player_id) DO UPDATE SET status='waiting',created_at=NOW()",[req.player.id]);
       const count=await c.query("SELECT COUNT(*)::int AS n FROM ludo_matches WHERE status='active'");
       if(count.rows[0].n>=MAX_ACTIVE){await c.query('COMMIT');return res.json({state:'waiting'});}
-      const opp=await c.query("SELECT q.id,q.player_id,p.coins,p.name FROM ludo_queue q JOIN players p ON p.id=q.player_id WHERE q.status='waiting' AND q.player_id<>$1 ORDER BY q.created_at,q.id FOR UPDATE OF q SKIP LOCKED LIMIT 1",[req.player.id]);
+      const opp=await c.query("SELECT q.id,q.player_id,p.coins,p.name FROM ludo_queue q JOIN players p ON p.id=q.player_id WHERE q.status='waiting' AND q.player_id<>$1 ORDER BY q.created_at,q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED",[req.player.id]);
       if(!opp.rowCount){await c.query('COMMIT');return res.json({state:'waiting'});}
       if(opp.rows[0].coins<ENTRY){await c.query("UPDATE ludo_queue SET status='cancelled' WHERE id=$1",[opp.rows[0].id]);await c.query('COMMIT');return res.json({state:'waiting'});}
       const ids=[req.player.id,opp.rows[0].player_id].sort((a,b)=>a-b);
