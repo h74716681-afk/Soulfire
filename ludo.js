@@ -179,8 +179,14 @@ function registerLudo(app, pool, auth) {
       if(m.state.dice!==null) throw new Error('Move your token before rolling again.');
       const dice=1+Math.floor(Math.random()*6);
       const moves=legalMoves(m.state,req.player.id,dice);
-      let state={...m.state,dice,legal_moves:moves,last_event:'You rolled '+dice+'.'};
-      if(!moves.length){const next=dice===6?req.player.id:nextPlayer(m,req.player.id);state={...state,dice:null,legal_moves:[],last_event:'No legal move. Turn passed.'};await c.query("UPDATE ludo_matches SET turn_player_id=$2,turn_started_at=NOW(),state=$3::jsonb WHERE id=$1",[m.id,next,JSON.stringify(state)]);}
+      const sixes=dice===6?(Number(m.state.consecutive_sixes||0)+1):0;
+      if(sixes>=3){
+        const state={...m.state,dice:null,legal_moves:[],consecutive_sixes:0,last_event:'Three sixes in a row. Turn passed.'};
+        await c.query("UPDATE ludo_matches SET turn_player_id=$2,turn_started_at=NOW(),state=$3::jsonb WHERE id=$1",[m.id,nextPlayer(m,req.player.id),JSON.stringify(state)]);
+        await c.query('COMMIT'); return res.json({dice,legal_moves:[],state});
+      }
+      let state={...m.state,dice,legal_moves:moves,consecutive_sixes:sixes,last_event:'You rolled '+dice+'.'};
+      if(!moves.length){const next=dice===6?req.player.id:nextPlayer(m,req.player.id);state={...state,dice:null,legal_moves:[],consecutive_sixes:dice===6?sixes:0,last_event:'No legal move. Turn passed.'};await c.query("UPDATE ludo_matches SET turn_player_id=$2,turn_started_at=NOW(),state=$3::jsonb WHERE id=$1",[m.id,next,JSON.stringify(state)]);}
       else await c.query("UPDATE ludo_matches SET state=$2::jsonb WHERE id=$1",[m.id,JSON.stringify(state)]);
       await c.query('COMMIT'); res.json({dice,legal_moves:moves,state});
     } catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message});} finally{c.release();}
@@ -211,11 +217,12 @@ function registerLudo(app, pool, auth) {
         }
       }
       const won=tokens[req.player.id].every(p=>p===58);
-      let state={...m.state,tokens,dice:null,legal_moves:[],last_event:captured?'Token captured!': 'Token moved.'};
+      let state={...m.state,tokens,dice:null,legal_moves:[],consecutive_sixes:dice===6?Number(m.state.consecutive_sixes||0):0,last_event:captured?'Token captured!': 'Token moved.'};
       if(won){await settle(c,m,req.player.id);state={...state,phase:'completed',last_event:'You won! 15 SOUL COINS credited.'};await c.query("UPDATE ludo_matches SET state=$2::jsonb WHERE id=$1",[m.id,JSON.stringify(state)]);}
       else{
         const extra=dice===6;
         const next=extra?req.player.id:nextPlayer(m,req.player.id);
+        if(!extra) state={...state,consecutive_sixes:0};
         await c.query("UPDATE ludo_matches SET turn_player_id=$2,turn_started_at=NOW(),state=$3::jsonb WHERE id=$1",[m.id,next,JSON.stringify(state)]);
       }
       await c.query('COMMIT');res.json({state,winner:won?req.player.id:null});
@@ -225,4 +232,4 @@ function registerLudo(app, pool, auth) {
   const queueWorker=setInterval(()=>promoteWaiting(pool).catch(e=>console.error('Ludo queue worker:',e.message)),5000);
   if(queueWorker.unref) queueWorker.unref();
 }
-module.exports={initLudo,registerLudo};
+module.exports={initLudo,registerLudo,initialState,legalMoves};
