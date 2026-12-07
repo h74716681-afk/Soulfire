@@ -1,0 +1,31 @@
+name: Ludo syntax checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/ludo-multiplayer]
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check server-side JavaScript
+        run: |
+          node --check ludo.js
+          node --check server.js
+          node --test ludo.test.js
+      - name: Check browser JavaScript
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("public/index.html").read_text()
+          scripts = re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", html, re.I)
+          if not scripts:
+              raise SystemExit("No inline scripts found")
+          Path("/tmp/soulfire-inline.js").write_text("\n".join(scripts))
+          PY
+          node --check /tmp/soulfire-inline.js
