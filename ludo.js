@@ -13,6 +13,7 @@ async function initLudo(pool) {
   await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_ludo_active_p1 ON ludo_matches(player1_id) WHERE status='active'");
   await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_ludo_active_p2 ON ludo_matches(player2_id) WHERE status='active'");
   await pool.query("CREATE TABLE IF NOT EXISTS ludo_coin_ledger (id BIGSERIAL PRIMARY KEY, match_id BIGINT NOT NULL REFERENCES ludo_matches(id), entry_total INTEGER NOT NULL, winner_reward INTEGER NOT NULL, burned INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE TABLE IF NOT EXISTS ludo_presence (match_id BIGINT NOT NULL REFERENCES ludo_matches(id) ON DELETE CASCADE, player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE, last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(match_id,player_id))");
 }
 
 function initialState(p1, p2) {
@@ -85,7 +86,8 @@ async function promoteWaiting(pool) {
         await c.query("INSERT INTO coin_history(player_id,amount,reason) VALUES($1,-10,'Ludo virtual match entry')",[id]);
       }
       const state=initialState(ids[0],ids[1]);
-      await c.query("INSERT INTO ludo_matches(player1_id,player2_id,turn_player_id,state) VALUES($1,$2,$1,$3::jsonb)",[ids[0],ids[1],JSON.stringify(state)]);
+      const created=await c.query("INSERT INTO ludo_matches(player1_id,player2_id,turn_player_id,state) VALUES($1,$2,$1,$3::jsonb) RETURNING id",[ids[0],ids[1],JSON.stringify(state)]);
+      await c.query("INSERT INTO ludo_presence(match_id,player_id) SELECT $1,UNNEST($2::int[])",[created.rows[0].id,ids]);
       await c.query("UPDATE ludo_queue SET status='matched' WHERE player_id=ANY($1::int[])",[ids]);
     }
     await c.query('COMMIT');
@@ -127,6 +129,7 @@ function registerLudo(app, pool, auth) {
       const state=initialState(ids[0],ids[1]);
       const m=await c.query("INSERT INTO ludo_matches(player1_id,player2_id,turn_player_id,state) VALUES($1,$2,$1,$3::jsonb) RETURNING id",[ids[0],ids[1],JSON.stringify(state)]);
       await c.query("UPDATE ludo_queue SET status='matched' WHERE player_id=ANY($1::int[])",[ids]);
+      await c.query("INSERT INTO ludo_presence(match_id,player_id) SELECT $1,UNNEST($2::int[])",[m.rows[0].id,ids]);
       await c.query('COMMIT');
       res.json({state:'matched',match_id:m.rows[0].id,opponent:opp.rows[0].name});
     } catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message});} finally{c.release();}
@@ -139,6 +142,26 @@ function registerLudo(app, pool, auth) {
 
   app.get('/api/ludo/matches/:id', auth, async (req,res) => {
     const id=Number(req.params.id);
+    const found=await pool.query("SELECT player1_id,player2_id,status FROM ludo_matches WHERE id=$1 AND (player1_id=$2 OR player2_id=$2)",[id,req.player.id]);
+    if(!found.rowCount) return res.status(404).json({error:'Match not found.'});
+    if(found.rows[0].status==='active') {
+      await pool.query("INSERT INTO ludo_presence(match_id,player_id,last_seen) VALUES($1,$2,NOW()) ON CONFLICT(match_id,player_id) DO UPDATE SET last_seen=NOW()",[id,req.player.id]);
+      const opponent=Number(found.rows[0].player1_id)===Number(req.player.id)?found.rows[0].player2_id:found.rows[0].player1_id;
+      const stale=await pool.query("SELECT 1 FROM ludo_presence WHERE match_id=$1 AND player_id=$2 AND last_seen < NOW()-INTERVAL '30 seconds'",[id,opponent]);
+      if(stale.rowCount) {
+        const c=await pool.connect();
+        try {
+          await c.query('BEGIN');
+          const locked=await c.query("SELECT * FROM ludo_matches WHERE id=$1 FOR UPDATE",[id]);
+          if(locked.rowCount && locked.rows[0].status==='active') {
+            const state={...locked.rows[0].state,phase:'completed',last_event:'Opponent disconnected for over 30 seconds. You win by forfeit.'};
+            await settle(c,locked.rows[0],req.player.id);
+            await c.query("UPDATE ludo_matches SET state=$2::jsonb WHERE id=$1",[id,JSON.stringify(state)]);
+          }
+          await c.query('COMMIT');
+        } catch(e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+      }
+    }
     let m=await tickTimeout(pool,id,req.player.id);
     if(!m) return res.status(404).json({error:'Match not found.'});
     const fresh=await pool.query("SELECT id,status,player1_id,player2_id,turn_player_id,turn_started_at,reconnect_deadline,winner_id,state FROM ludo_matches WHERE id=$1",[id]);
