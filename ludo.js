@@ -59,6 +59,39 @@ async function tickTimeout(pool, id, playerId) {
   } catch(e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
 }
 
+async function promoteWaiting(pool) {
+  const c=await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock($1)',[72190411]);
+    while(true) {
+      const active=await c.query("SELECT COUNT(*)::int AS n FROM ludo_matches WHERE status='active'");
+      if(active.rows[0].n>=MAX_ACTIVE) break;
+      const pair=await c.query("SELECT q.id,q.player_id,p.coins FROM ludo_queue q JOIN players p ON p.id=q.player_id WHERE q.status='waiting' ORDER BY q.created_at,q.id FOR UPDATE OF q SKIP LOCKED LIMIT 2");
+      if(pair.rowCount<2) break;
+      const ids=pair.rows.map(x=>Number(x.player_id));
+      if(pair.rows.some(x=>Number(x.coins)<ENTRY)) {
+        const poor=pair.rows.filter(x=>Number(x.coins)<ENTRY).map(x=>x.id);
+        await c.query("UPDATE ludo_queue SET status='cancelled' WHERE id=ANY($1::bigint[])",[poor]);
+        continue;
+      }
+      const locked=await c.query('SELECT id,coins FROM players WHERE id=ANY($1::int[]) ORDER BY id FOR UPDATE',[ids]);
+      if(locked.rowCount!==2||locked.rows.some(x=>Number(x.coins)<ENTRY)) {
+        await c.query("UPDATE ludo_queue SET status='cancelled' WHERE player_id=ANY($1::int[])",[ids]);
+        continue;
+      }
+      for(const id of ids) {
+        await c.query('UPDATE players SET coins=coins-10 WHERE id=$1',[id]);
+        await c.query("INSERT INTO coin_history(player_id,amount,reason) VALUES($1,-10,'Ludo virtual match entry')",[id]);
+      }
+      const state=initialState(ids[0],ids[1]);
+      await c.query("INSERT INTO ludo_matches(player1_id,player2_id,turn_player_id,state) VALUES($1,$2,$1,$3::jsonb)",[ids[0],ids[1],JSON.stringify(state)]);
+      await c.query("UPDATE ludo_queue SET status='matched' WHERE player_id=ANY($1::int[])",[ids]);
+    }
+    await c.query('COMMIT');
+  } catch(e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+}
+
 function registerLudo(app, pool, auth) {
   app.get('/api/ludo/status', auth, async (req,res) => {
     const m=await pool.query("SELECT id,status,player1_id,player2_id,turn_player_id,turn_started_at,state,winner_id FROM ludo_matches WHERE status='active' AND (player1_id=$1 OR player2_id=$1) ORDER BY id DESC LIMIT 1",[req.player.id]);
@@ -165,5 +198,8 @@ function registerLudo(app, pool, auth) {
       await c.query('COMMIT');res.json({state,winner:won?req.player.id:null});
     }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message});}finally{c.release();}
   });
+
+  const queueWorker=setInterval(()=>promoteWaiting(pool).catch(e=>console.error('Ludo queue worker:',e.message)),5000);
+  if(queueWorker.unref) queueWorker.unref();
 }
 module.exports={initLudo,registerLudo};
