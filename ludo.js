@@ -101,6 +101,9 @@ function registerLudo(app, pool, auth) {
     const q=await pool.query("SELECT id,created_at FROM ludo_queue WHERE player_id=$1 AND status='waiting'",[req.player.id]);
     let position=null;
     if(q.rowCount){const p=await pool.query("SELECT COUNT(*)::int AS n FROM ludo_queue WHERE status='waiting' AND (created_at,id)<($1,$2)",[q.rows[0].created_at,q.rows[0].id]);position=p.rows[0].n+1;}
+    if(q.rowCount) return res.json({state:'waiting',queue_position:position});
+    const finished=await pool.query("SELECT id,status,player1_id,player2_id,turn_player_id,turn_started_at,state,winner_id FROM ludo_matches WHERE status='completed' AND (player1_id=$1 OR player2_id=$1) ORDER BY id DESC LIMIT 1",[req.player.id]);
+    if(finished.rowCount) return res.json({state:'finished',match:finished.rows[0]});
     const c=await pool.query("SELECT COUNT(*)::int AS n FROM ludo_matches WHERE status='active'");
     res.json({state:q.rowCount?'waiting':'idle',queue_position:position,active_matches:c.rows[0].n,max_active_matches:MAX_ACTIVE});
   });
