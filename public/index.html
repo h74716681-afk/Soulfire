@@ -958,7 +958,7 @@ async function renderLudoMatch(id){
  const game=$('#ludoGame'); if(!id){game.style.display='none';return;}
  try{
   const m=await api('/ludo/matches/'+id); activeLudoMatch=m; game.style.display='block';
-  const me=Number((window.currentPlayer&&window.currentPlayer.id)||0);
+  const meData=await api('/me'); const me=Number(meData.id);
   const mine=Number(m.turn_player_id)===me;
   const elapsed=(Date.now()-new Date(m.turn_started_at).getTime())/1000;
   const remaining=Math.max(0,15-Math.floor(elapsed));
