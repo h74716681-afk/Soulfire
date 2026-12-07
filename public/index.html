@@ -148,6 +148,14 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 @media(prefers-reduced-motion:reduce){
  .credits-roll{animation:none;transform:none}
 }
+
+/* Ludo Arena board */
+.ludo-board-wrap{width:min(100%,560px);margin:12px auto;padding:8px;border-radius:18px;background:#090d14;border:1px solid #303b4b;box-shadow:0 12px 32px #0008}
+.ludo-board-svg{display:block;width:100%;height:auto;aspect-ratio:1;touch-action:manipulation}
+.ludo-board-caption{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#aab5c5;margin:8px 2px 0}
+.ludo-token-button{min-width:calc(50% - 8px);flex:1}
+@media(max-width:480px){.ludo-board-wrap{padding:4px;border-radius:12px}.ludo-token-button{font-size:12px;padding:9px 7px}}
+
 </style>
 </head>
 <body>
@@ -954,6 +962,33 @@ async function loadWalletRequests(){if($('#walletRequests'))$('#walletRequests')
 async function loadUPIConfig(){try{const c=await api('/config'),box=$('#buyCoinsContact'),withdraw=$('#withdrawCoinsContact');if(c.whatsapp_number){const digits=c.whatsapp_number.replace(/\D/g,'');const href=`https://wa.me/${digits}?text=${encodeURIComponent('Hello SOULFIRE admin, I need help with my SOUL COINS. My Player ID / registered Gmail is: ')}`;const link=`<a class="btn" target="_blank" rel="noopener noreferrer" href="${href}">WhatsApp ${digits}</a>`;box.innerHTML=link+`<p class="muted">Message this number with your Player ID or registered Gmail for a manual wallet top-up request.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;if(withdraw)withdraw.innerHTML=link+`<p class="muted">Send your Player ID, Gmail and requested amount. Payouts are not processed automatically.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;}else{box.textContent='Organizer WhatsApp is not configured.';if(withdraw)withdraw.textContent='Organizer WhatsApp is not configured.';}}catch(e){$('#buyCoinsContact').textContent=e.message;}}
 // SOULFIRE Ludo client: server owns dice, legal moves, turns and settlement.
 let activeLudoMatch=null;
+function ludoBoardSvg(m){
+ const path=[];
+ for(let y=1;y<=5;y++)path.push([6,y]);
+ for(let x=5;x>=0;x--)path.push([x,6]);
+ path.push([0,7],[0,8]);
+ for(let x=1;x<=5;x++)path.push([x,8]);
+ for(let y=9;y<=14;y++)path.push([6,y]);
+ path.push([7,14],[8,14]);
+ for(let y=13;y>=9;y--)path.push([8,y]);
+ for(let x=9;x<=14;x++)path.push([x,8]);
+ path.push([14,7],[14,6]);
+ for(let x=13;x>=9;x--)path.push([x,6]);
+ for(let y=5;y>=0;y--)path.push([8,y]);
+ path.push([7,0],[6,0]);
+ const cell=40, center=(x,y)=>[20+x*cell,20+y*cell];
+ const parts=['<svg class="ludo-board-svg" viewBox="0 0 600 600" role="img" aria-label="SOULFIRE Ludo board">','<rect width="600" height="600" rx="18" fill="#f2eee4"/>'];
+ parts.push('<rect x="0" y="0" width="240" height="240" rx="12" fill="#e64b4b"/><rect x="360" y="0" width="240" height="240" rx="12" fill="#36a66a"/><rect x="0" y="360" width="240" height="240" rx="12" fill="#e7bd3d"/><rect x="360" y="360" width="240" height="240" rx="12" fill="#397be5"/>');
+ parts.push('<rect x="40" y="40" width="160" height="160" rx="16" fill="#fff" stroke="#ffffff" stroke-width="5"/><rect x="400" y="40" width="160" height="160" rx="16" fill="#fff" stroke="#ffffff" stroke-width="5"/><rect x="40" y="400" width="160" height="160" rx="16" fill="#fff" stroke="#ffffff" stroke-width="5"/><rect x="400" y="400" width="160" height="160" rx="16" fill="#fff" stroke="#ffffff" stroke-width="5"/>');
+ const safe=new Set([0,8,13,21,26,34,39,47]);
+ path.forEach(([x,y],i)=>{const [cx,cy]=center(x,y);let fill='#fff';if(i===0)fill='#ef7777';if(i===26)fill='#79a9f4';parts.push('<rect x="'+(cx-19)+'" y="'+(cy-19)+'" width="38" height="38" rx="4" fill="'+fill+'" stroke="#a6a093" stroke-width="1.5"/>');if(safe.has(i))parts.push('<text x="'+cx+'" y="'+(cy+7)+'" font-size="19" text-anchor="middle" fill="#7d776d">★</text>');});
+ for(let i=0;i<5;i++){let [x,y]=center(7,i+1);parts.push('<rect x="'+(x-19)+'" y="'+(y-19)+'" width="38" height="38" fill="#ef7777" stroke="#a6a093"/>');let [bx,by]=center(7,13-i);parts.push('<rect x="'+(bx-19)+'" y="'+(by-19)+'" width="38" height="38" fill="#79a9f4" stroke="#a6a093"/>');}
+ parts.push('<path d="M240 240 L360 240 L360 360 L240 360 Z" fill="#e6dfd0" stroke="#9b9488" stroke-width="2"/><path d="M240 240 L360 240 L300 300 Z" fill="#e64b4b"/><path d="M360 240 L360 360 L300 300 Z" fill="#36a66a"/><path d="M360 360 L240 360 L300 300 Z" fill="#397be5"/><path d="M240 360 L240 240 L300 300 Z" fill="#e7bd3d"/>');
+ const players=[{id:m.player1_id,color:'#d92727',offset:0,yard:[[2,2],[4,2],[2,4],[4,4]],lane:Array.from({length:5},(_,i)=>[7,i+1])},{id:m.player2_id,color:'#2167d4',offset:26,yard:[[10,10],[12,10],[10,12],[12,12]],lane:Array.from({length:5},(_,i)=>[7,13-i])}];
+ players.forEach(pl=>{(m.state.tokens[pl.id]||[-1,-1,-1,-1]).forEach((pos,i)=>{let x,y;if(pos<0){[x,y]=center(...pl.yard[i]);}else if(pos===58){[x,y]=[300,300];}else if(pos>=52){[x,y]=center(...pl.lane[Math.min(4,pos-52)]);}else{[x,y]=center(...path[(pl.offset+pos)%52]);}const shift=i===0?[-5,-5]:i===1?[5,-5]:i===2?[-5,5]:[5,5];parts.push('<circle cx="'+(x+shift[0])+'" cy="'+(y+shift[1])+'" r="10" fill="'+pl.color+'" stroke="#fff" stroke-width="3"/><text x="'+(x+shift[0])+'" y="'+(y+shift[1]+4)+'" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">'+(i+1)+'</text>');});});
+ parts.push('</svg>');return parts.join('');
+}
+
 async function renderLudoMatch(id){
  const game=$('#ludoGame'); if(!id){game.style.display='none';return;}
  try{
@@ -965,9 +1000,9 @@ async function renderLudoMatch(id){
   $('#ludoGameInfo').textContent='Match #'+m.id+' · '+(mine?'YOUR TURN':'OPPONENT TURN')+' · Player '+m.player1_id+' vs '+m.player2_id;
   $('#ludoDice').textContent=m.state.last_event||'Roll the dice.';
   $('#ludoClock').textContent=m.status==='active'?'Turn timer: '+remaining+'s':(m.winner_id?'Winner: Player '+m.winner_id:'Match finished');
-  $('#ludoBoard').innerHTML=[m.player1_id,m.player2_id].map((pid,idx)=>'<div class="card"><b>'+(idx?'🔵 Player 2':'🔴 Player 1')+'</b><p>Tokens: '+(m.state.tokens[pid]||[-1,-1,-1,-1]).map((p,i)=>'T'+(i+1)+': '+(p===-1?'Yard':p===58?'Home':p<=51?'Track '+p:'Home lane '+(p-51))).join(' · ')+'</p></div>').join('');
+  $('#ludoBoard').innerHTML='<div class="ludo-board-wrap">'+ludoBoardSvg(m)+'</div><div class="ludo-board-caption"><span>🔴 Player 1</span><span>🔵 Player 2</span></div>';
   const moves=m.state.legal_moves||[];
-  $('#ludoTokens').innerHTML=moves.map(n=>'<button class="btn secondary" type="button" data-ludo-token="'+n+'">Move token '+(n+1)+'</button>').join('');
+  $('#ludoTokens').innerHTML=moves.map(n=>'<button class="btn secondary ludo-token-button" type="button" data-ludo-token="'+n+'">Move token '+(n+1)+'</button>').join('');
   $('#ludoRoll').disabled=!mine||m.status!=='active'||m.state.dice!==null;
   $('#ludoRoll').textContent=m.state.dice===null?'🎲 Roll dice':'Dice: '+m.state.dice+' · choose token';
   $('#ludoTokens').querySelectorAll('[data-ludo-token]').forEach(b=>b.onclick=async()=>{try{await api('/ludo/matches/'+id+'/move',{method:'POST',body:JSON.stringify({token:Number(b.dataset.ludoToken)})});await renderLudoMatch(id);}catch(e){msg(e.message);}});
