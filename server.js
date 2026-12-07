@@ -6,6 +6,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const path = require('path');
 const { AsyncLocalStorage } = require('async_hooks');
+const { initLudo, registerLudo } = require('./ludo');
 
 if (!process.env.JWT_SECRET ||
     process.env.JWT_SECRET.startsWith('replace_') ||
@@ -1181,7 +1182,9 @@ app.use((err, req, res, next) => {
 const port = Number(process.env.PORT || 3000);
 
 initializeDatabase()
-  .then(() => {
+  .then(async () => {
+    await initLudo(pool);
+    registerLudo(app, pool, auth);
     app.listen(port, '0.0.0.0', () => {
       console.log(
         'SOULFIRE ESPORTS running on port ' + port
