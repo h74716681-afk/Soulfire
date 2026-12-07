@@ -16,6 +16,7 @@ jobs:
         run: |
           node --check ludo.js
           node --check server.js
+          node --test ludo.test.js
       - name: Check browser JavaScript
         run: |
           python3 - <<'PY'
