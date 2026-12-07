@@ -225,6 +225,15 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
   <p class="muted">1 vs 1 · 10 SOUL COINS entry per player · 15 coins winner reward · 5 coins burned</p>
   <p class="notice-small">Matchmaking preview: maximum 2 active matches. Your entry fee is charged only when an opponent is paired. Turns are designed for 15 seconds; reconnect window 30 seconds.</p>
   <div id="ludoStatus" class="muted">Login to join Ludo matchmaking.</div>
+  <div id="ludoGame" style="display:none;margin-top:14px">
+   <div class="card" style="background:#0b1018">
+    <div id="ludoGameInfo" style="font-weight:bold;margin-bottom:10px"></div>
+    <div id="ludoBoard" class="grid"></div>
+    <p id="ludoDice" class="muted">Waiting for dice…</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="ludoRoll" type="button">🎲 Roll dice</button><span id="ludoClock" class="muted"></span></div>
+    <div id="ludoTokens" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div>
+   </div>
+  </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
    <button class="btn" id="ludoPlay" type="button">Play Ludo</button>
    <button class="btn secondary" id="ludoCancel" type="button">Cancel search</button>
@@ -943,25 +952,53 @@ async function saveAvatar(){try{const avatar=$('#avatarChoice').value;await api(
 // Manual contact flow. Real-money purchase and withdrawal routes remain disabled.
 async function loadWalletRequests(){if($('#walletRequests'))$('#walletRequests').textContent='Contact the organizer for wallet assistance.';}
 async function loadUPIConfig(){try{const c=await api('/config'),box=$('#buyCoinsContact'),withdraw=$('#withdrawCoinsContact');if(c.whatsapp_number){const digits=c.whatsapp_number.replace(/\D/g,'');const href=`https://wa.me/${digits}?text=${encodeURIComponent('Hello SOULFIRE admin, I need help with my SOUL COINS. My Player ID / registered Gmail is: ')}`;const link=`<a class="btn" target="_blank" rel="noopener noreferrer" href="${href}">WhatsApp ${digits}</a>`;box.innerHTML=link+`<p class="muted">Message this number with your Player ID or registered Gmail for a manual wallet top-up request.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;if(withdraw)withdraw.innerHTML=link+`<p class="muted">Send your Player ID, Gmail and requested amount. Payouts are not processed automatically.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;}else{box.textContent='Organizer WhatsApp is not configured.';if(withdraw)withdraw.textContent='Organizer WhatsApp is not configured.';}}catch(e){$('#buyCoinsContact').textContent=e.message;}}
-// Ludo matchmaking panel (game board/turn engine will be added in the next phase).
+// SOULFIRE Ludo client: server owns dice, legal moves, turns and settlement.
+let activeLudoMatch=null;
+async function renderLudoMatch(id){
+ const game=$('#ludoGame'); if(!id){game.style.display='none';return;}
+ try{
+  const m=await api('/ludo/matches/'+id); activeLudoMatch=m; game.style.display='block';
+  const me=Number((window.currentPlayer&&window.currentPlayer.id)||0);
+  const mine=Number(m.turn_player_id)===me;
+  const elapsed=(Date.now()-new Date(m.turn_started_at).getTime())/1000;
+  const remaining=Math.max(0,15-Math.floor(elapsed));
+  $('#ludoGameInfo').textContent='Match #'+m.id+' · '+(mine?'YOUR TURN':'OPPONENT TURN')+' · Player '+m.player1_id+' vs '+m.player2_id;
+  $('#ludoDice').textContent=m.state.last_event||'Roll the dice.';
+  $('#ludoClock').textContent=m.status==='active'?'Turn timer: '+remaining+'s':(m.winner_id?'Winner: Player '+m.winner_id:'Match finished');
+  $('#ludoBoard').innerHTML=[m.player1_id,m.player2_id].map((pid,idx)=>'<div class="card"><b>'+(idx?'🔵 Player 2':'🔴 Player 1')+'</b><p>Tokens: '+(m.state.tokens[pid]||[-1,-1,-1,-1]).map((p,i)=>'T'+(i+1)+': '+(p===-1?'Yard':p===58?'Home':p<=51?'Track '+p:'Home lane '+(p-51))).join(' · ')+'</p></div>').join('');
+  const moves=m.state.legal_moves||[];
+  $('#ludoTokens').innerHTML=moves.map(n=>'<button class="btn secondary" type="button" data-ludo-token="'+n+'">Move token '+(n+1)+'</button>').join('');
+  $('#ludoRoll').disabled=!mine||m.status!=='active'||m.state.dice!==null;
+  $('#ludoRoll').textContent=m.state.dice===null?'🎲 Roll dice':'Dice: '+m.state.dice+' · choose token';
+  $('#ludoTokens').querySelectorAll('[data-ludo-token]').forEach(b=>b.onclick=async()=>{try{await api('/ludo/matches/'+id+'/move',{method:'POST',body:JSON.stringify({token:Number(b.dataset.ludoToken)})});await renderLudoMatch(id);}catch(e){msg(e.message);}});
+ }catch(e){$('#ludoDice').textContent=e.message;}
+}
 async function refreshLudoStatus(){
  const box=$('#ludoStatus'); if(!box)return;
- if(!token){box.textContent='Login first to play Ludo.';return;}
+ if(!token){box.textContent='Login first to play Ludo.';$('#ludoGame').style.display='none';return;}
  try{
   const r=await api('/ludo/status');
   if(r.state==='matched'){
-   box.textContent='Opponent found! Match #'+r.match.id+' · game board is being prepared.';
+   const matchId=r.match.id; box.textContent='Match found! Match #'+matchId;
+   await renderLudoMatch(matchId);
   }else if(r.state==='waiting'){
-   box.textContent='Searching for opponent · queue position '+r.queue_position+' · active matches '+r.active_matches+'/2';
+   box.textContent='Searching for opponent · queue position '+(r.queue_position||'…')+' · active matches '+r.active_matches+'/2';
+   $('#ludoGame').style.display='none';
   }else{
    box.textContent='Ready to play · active matches '+r.active_matches+'/2';
+   $('#ludoGame').style.display='none';
   }
  }catch(e){box.textContent=e.message;}
 }
+$('#ludoRoll')?.addEventListener('click',async()=>{
+ if(!activeLudoMatch)return;
+ try{await api('/ludo/matches/'+activeLudoMatch.id+'/roll',{method:'POST',body:JSON.stringify({})});await renderLudoMatch(activeLudoMatch.id);}
+ catch(e){msg(e.message);}
+});
 $('#ludoPlay')?.addEventListener('click',async()=>{
  if(!token){msg('Please login first.');return;}
  try{const r=await api('/ludo/queue',{method:'POST',body:JSON.stringify({})});
-  $('#ludoStatus').textContent=r.state==='matched'?'Opponent found! Match #'+r.match_id+' · game board is being prepared.':'Searching for opponent…';
+  $('#ludoStatus').textContent=r.state==='matched'?'Opponent found!':'Searching for opponent…';
   await refreshLudoStatus();
  }catch(e){msg(e.message);}
 });
@@ -970,7 +1007,6 @@ $('#ludoCancel')?.addEventListener('click',async()=>{
  catch(e){msg(e.message);}
 });
 setInterval(refreshLudoStatus,4000);
-
 // Initial setup
 function setup() {
  renderGCs();
