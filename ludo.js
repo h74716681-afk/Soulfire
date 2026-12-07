@@ -51,7 +51,7 @@ async function tickTimeout(pool, id, playerId) {
     const elapsed=(Date.now()-new Date(m.turn_started_at).getTime())/1000;
     if (elapsed >= TURN_SECONDS) {
       const next=nextPlayer(m,m.turn_player_id);
-      const state={...m.state,dice:null,legal_moves:[],last_event:'Turn timed out. Turn passed.'};
+      const state={...m.state,dice:null,legal_moves:[],consecutive_sixes:0,last_event:'Turn timed out. Turn passed.'};
       await c.query("UPDATE ludo_matches SET turn_player_id=$2,turn_started_at=NOW(),state=$3::jsonb WHERE id=$1",[id,next,JSON.stringify(state)]);
       m.turn_player_id=next; m.turn_started_at=new Date(); m.state=state;
     }
