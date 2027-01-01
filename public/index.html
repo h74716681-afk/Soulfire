@@ -135,6 +135,7 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 .community-float{position:fixed;right:18px;bottom:22px;z-index:9999;width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#25D366;color:#fff;text-decoration:none;font-size:29px;font-weight:900;box-shadow:0 5px 22px #0009;border:2px solid #baf5cf}
 .community-float:active{transform:scale(.94)}
 .community-float span{position:absolute;right:68px;background:#151922;color:#fff;border:1px solid #3c4656;border-radius:9px;padding:8px 11px;font-size:12px;white-space:nowrap}
+.home-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.home-actions .btn{min-width:145px;text-align:center}.guide-heading{margin-bottom:18px}.guide-steps{display:grid;gap:12px}.guide-step{display:grid;grid-template-columns:48px minmax(0,1fr);gap:14px;align-items:start}.guide-number{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:#6843a1;border:1px solid #a986dc;font-size:20px;font-weight:900}.guide-step h3{margin:2px 0 8px}.guide-step p{line-height:1.6;margin:7px 0;color:#dce2eb}.guide-step .btn{margin-top:8px}.guide-help{margin-top:14px}.guide-help details{border-top:1px solid var(--line);padding:12px 2px}.guide-help summary{cursor:pointer;font-weight:800}.guide-help details p{color:#d0d7e2;line-height:1.55;margin-bottom:2px}
 @media(max-width:720px){
  header{align-items:center}
  .brand{font-size:12px}
@@ -178,6 +179,7 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
     <img src="/logo.jpg" alt="SOULFIRE logo">
     <h1>SOULFIRE<br>ESPORTS</h1>
     <p>COMPETE. DOMINATE. CONQUER.</p>
+    <div class="home-actions"><button class="btn" onclick="showPage('matchesPage')">JOIN A MATCH</button><button class="btn secondary" onclick="showPage('guidePage')">HOW TO JOIN</button><button class="btn secondary" onclick="openAccount()">MY ACCOUNT</button></div>
    </div>
 
    <div class="rules-card">
@@ -219,17 +221,20 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 
 <!-- PLAYER GUIDE PAGE -->
 <section class="page" id="guidePage">
- <h2 class="section-title">HOW TO PLAY ON SOULFIRE</h2>
- <p class="muted">New player? Follow these steps. You can return here any time.</p>
- <div class="grid">
-  <article class="card"><span class="tag">STEP 01</span><h3>Create or open your account</h3><p>Use Continue with Google or create an account with your email, player name, Free Fire UID and password. Google sign-in asks for your Free Fire UID the first time.</p><button class="btn" onclick="openAccount()">Open my account</button></article>
-  <article class="card"><span class="tag">STEP 02</span><h3>Check your profile and coins</h3><p>After login, confirm your player name, Free Fire UID and SOUL COINS balance. Entry fees are shown on each match card before you register.</p><button class="btn secondary" onclick="openAccount()">View profile & wallet</button></article>
-  <article class="card"><span class="tag">STEP 03</span><h3>Find and join a match</h3><p>Open Matches, choose a category, select a scheduled match, choose a free position if asked, enter team details if needed, then press Join Match and confirm.</p><button class="btn" onclick="showPage('matchesPage')">Browse matches</button></article>
-  <article class="card"><span class="tag">STEP 04</span><h3>Find your room details</h3><p>Open My Account → My Entries. Room ID and password appear during the final 6 minutes before the match, after the organizer adds them.</p><button class="btn secondary" onclick="openAccount()">View my entries</button></article>
+ <div class="guide-heading"><span class="tag">NEW PLAYER? START HERE</span><h2 class="section-title">Join your first match in 3 easy steps</h2><p class="muted">Bas ye 3 kaam karo. Har step ka button tumhe sahi page par le jayega.</p></div>
+ <div class="guide-steps">
+  <article class="card guide-step"><div class="guide-number">1</div><div><h3>Account banao ya login karo</h3><p><b>New player:</b> Continue with Google dabao, phir apna player name aur Free Fire UID bharo.</p><p><b>Already account hai:</b> Registered email aur password se login karo. Google use karna hai toh wahi Gmail use karo jo account mein hai.</p><button class="btn" onclick="openAccount()">STEP 1 · OPEN ACCOUNT</button></div></article>
+  <article class="card guide-step"><div class="guide-number">2</div><div><h3>Match choose karo</h3><p>Matches kholo → apni category chuno → <b>Scheduled</b> tab mein match dekho. Match card par date, time aur entry coins check karo.</p><p>Position ya team details maange toh sahi details bharo. Phir <b>JOIN MATCH</b> dabao aur confirmation complete karo.</p><button class="btn" onclick="showPage('matchesPage')">STEP 2 · FIND A MATCH</button></div></article>
+  <article class="card guide-step"><div class="guide-number">3</div><div><h3>Apni entry aur room details dekho</h3><p>Account kholo → <b>My Entries</b> dekho. Yahin tumhari registered match entry dikhegi.</p><p>Room ID aur password match se aakhri 6 minutes mein dikhenge—jab organizer ne details add ki hongi.</p><button class="btn secondary" onclick="openAccount()">STEP 3 · MY ENTRIES</button></div></article>
  </div>
- <div class="card" style="margin-top:14px"><h3>Common questions</h3><details><summary>I cannot join a match</summary><p>Check that you are logged in, registration is open, the match has not started, your SOUL COINS balance covers the entry fee, and any required position/team fields are filled.</p></details><details><summary>My coins are not enough</summary><p>Contact the organizer through the WhatsApp link in My Account. SOUL COINS are virtual points; this site does not process automatic cash purchases or withdrawals.</p></details><details><summary>Where is my room ID/password?</summary><p>Go to My Account → My Entries. Room details are hidden until the final 6 minutes before the match and only appear after the organizer has saved them.</p></details><details><summary>I forgot my password</summary><p>Use Google Login if your verified Google email matches your existing account, or contact the organizer for account help. Do not share your password or OTP.</p></details></div>
+ <div class="card guide-help"><h3>Agar problem aaye toh?</h3>
+  <details><summary>JOIN MATCH button kaam nahi kar raha</summary><p>Pehle login check karo. Registration open honi chahiye, match start nahi hua hona chahiye, aur required team/position details complete honi chahiye.</p></details>
+  <details><summary>Entry fee ke liye coins kam hain</summary><p>Wallet mein required SOUL COINS hone chahiye. Wallet help ke liye My Account mein organizer ka WhatsApp button use karo.</p></details>
+  <details><summary>My Entries blank dikh raha hai</summary><p>Ho sakta hai tumne abhi match join nahi kiya, ya doosre account se login ho. Match join karne ke baad isi account mein wapas aao.</p></details>
+  <details><summary>Room ID/password nahi dikh raha</summary><p>Ye normal hai. Details final 6 minutes mein show hoti hain, jab organizer unhe add kar deta hai.</p></details>
+  <details><summary>Password bhool gaya</summary><p>Agar pehle Google link kiya tha toh same Gmail se login karo. Warna organizer se account help lo. Password ya OTP kisi ko mat bhejo.</p></details>
+ </div><p class="notice-small">SOUL COINS are virtual points. Automatic cash withdrawal and cash prizes are disabled.</p>
 </section>
-
 <!-- MATCHES PAGE -->
 <section class="page" id="matchesPage">
  <h2 class="section-title">MATCH CATEGORIES</h2>
@@ -257,7 +262,7 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 <!-- ACCOUNT PAGE -->
 <section class="page" id="accountPage">
  <h2 class="section-title">PLAYER ACCOUNT</h2>
- <div class="card" style="margin-bottom:14px"><span class="tag">NEW PLAYER?</span><h3>Start here — your account, wallet and matches</h3><p>1. Sign in or create your account. 2. Check your Free Fire UID and SOUL COINS. 3. Join a scheduled match. 4. Return here to see your entry and room details.</p><button class="btn secondary" onclick="showPage('guidePage')">Read the step-by-step guide</button></div>
+ <div class="card account-start" style="margin-bottom:14px"><span class="tag">START HERE</span><h3>First time on SOULFIRE?</h3><p>1. Login or create account. 2. Join a scheduled match. 3. Check your entry in My Entries.</p><button class="btn secondary" onclick="showPage('guidePage')">See 3 simple steps</button></div>
  <div id="googleLinkPanel" class="card" hidden style="margin-bottom:14px"><h3>Link Google to your existing account</h3><p class="muted">For account security, sign in with your existing SOULFIRE email/password first. The Google email must match your account email.</p><button class="btn" id="linkGoogleBtn" type="button">Link this Google account</button></div>
  <div id="googleProfileSetup" class="card" hidden style="margin-bottom:14px"><h3>Finish your Google account setup</h3><p class="muted">Your Google email is verified. Add your player name and Free Fire UID to create your SOULFIRE player profile.</p><form id="googleCompleteForm"><label>Player name</label><input id="googlePlayerName" name="name" required maxlength="60"><label>Google email</label><input id="googlePlayerEmail" type="email" readonly><label>Free Fire UID</label><input name="ff_uid" required maxlength="40"><button class="btn">Finish account setup</button></form></div>
 
