@@ -258,6 +258,7 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 <section class="page" id="accountPage">
  <h2 class="section-title">PLAYER ACCOUNT</h2>
  <div class="card" style="margin-bottom:14px"><span class="tag">NEW PLAYER?</span><h3>Start here — your account, wallet and matches</h3><p>1. Sign in or create your account. 2. Check your Free Fire UID and SOUL COINS. 3. Join a scheduled match. 4. Return here to see your entry and room details.</p><button class="btn secondary" onclick="showPage('guidePage')">Read the step-by-step guide</button></div>
+ <div id="googleLinkPanel" class="card" hidden style="margin-bottom:14px"><h3>Link Google to your existing account</h3><p class="muted">For account security, sign in with your existing SOULFIRE email/password first. The Google email must match your account email.</p><button class="btn" id="linkGoogleBtn" type="button">Link this Google account</button></div>
  <div id="googleProfileSetup" class="card" hidden style="margin-bottom:14px"><h3>Finish your Google account setup</h3><p class="muted">Your Google email is verified. Add your player name and Free Fire UID to create your SOULFIRE player profile.</p><form id="googleCompleteForm"><label>Player name</label><input id="googlePlayerName" name="name" required maxlength="60"><label>Google email</label><input id="googlePlayerEmail" type="email" readonly><label>Free Fire UID</label><input name="ff_uid" required maxlength="40"><button class="btn">Finish account setup</button></form></div>
 
  <div class="grid">
@@ -965,9 +966,12 @@ async function handleGoogleReturn() {
   const result=await api('/auth/google/exchange',{method:'POST',body:JSON.stringify({})});
   if(result.token){token=result.token;localStorage.setItem('sf_token',token);openAccount();await loadProfile();msg('Google login successful.');}
   else if(result.needs_profile){googleSignupTicket=result.google_ticket;$('#googlePlayerName').value=result.name||'Player';$('#googlePlayerEmail').value=result.email;$('#googleProfileSetup').hidden=false;openAccount();msg('One more step: add your Free Fire UID.');}
+  else if(result.needs_link){googleLinkTicket=result.google_ticket;$('#googleLinkPanel').hidden=false;openAccount();msg('Login with your existing SOULFIRE email first, then link Google.');}
  }catch(error){msg(error.message);openAccount();}
 }
 let googleSignupTicket='';
+let googleLinkTicket='';
+$('#linkGoogleBtn').onclick=async()=>{try{const result=await api('/auth/google/link',{method:'POST',body:JSON.stringify({google_ticket:googleLinkTicket})});googleLinkTicket='';$('#googleLinkPanel').hidden=true;msg(result.message||'Google account linked.');}catch(error){msg(error.message);}};
 $('#googleCompleteForm').onsubmit=async event=>{
  event.preventDefault();
  try{const data=Object.fromEntries(new FormData(event.target));data.google_ticket=googleSignupTicket;const result=await api('/auth/google/complete',{method:'POST',body:JSON.stringify(data)});token=result.token;localStorage.setItem('sf_token',token);googleSignupTicket='';$('#googleProfileSetup').hidden=true;event.target.reset();await loadProfile();msg(result.message||'Account ready.');}
