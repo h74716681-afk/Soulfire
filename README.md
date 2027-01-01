@@ -39,6 +39,14 @@ Open port **3000** from the Codespaces Ports tab.
 
 This build keeps real-money coin purchases, cash withdrawals, cash prizes, and paid-entry staking disabled. SOUL COINS in this build are virtual wallet points only. Do not turn on real-money transactions until the exact business model has been reviewed by an Indian gaming-law professional and you have written approval from the relevant payment/banking providers. The software does not verify bank or UPI payments.
 
+## Google Login setup
+
+1. In Google Cloud Console, create/select a project and configure the OAuth consent screen.
+2. Create an OAuth Client ID of type **Web application**.
+3. Add this exact callback as an Authorized redirect URI: `https://YOUR-RENDER-SERVICE.onrender.com/auth/google/callback`.
+4. Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` to the Render service environment. Never commit the client secret.
+5. Google sign-in uses the verified Google email. Existing accounts with the same email are signed in; new accounts must add a Free Fire UID to finish setup.
+
 ## Security
 
 - Never share `.env` or your `ADMIN_KEY`.

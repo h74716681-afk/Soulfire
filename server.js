@@ -5,6 +5,7 @@ const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const path = require('path');
+const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 if (!process.env.JWT_SECRET ||
@@ -168,7 +169,13 @@ WHERE position IS NOT NULL
     CREATE INDEX IF NOT EXISTS idx_wallet_requests_player_id ON wallet_requests(player_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_registrations_tournament_id ON registrations(tournament_id);
     CREATE INDEX IF NOT EXISTS idx_results_tournament_id ON results(tournament_id);
-    CREATE INDEX IF NOT EXISTS idx_tournaments_match_time ON tournaments(match_time, id DESC)
+    CREATE INDEX IF NOT EXISTS idx_tournaments_match_time ON tournaments(match_time, id DESC);
+    CREATE TABLE IF NOT EXISTS google_accounts (
+      google_sub TEXT PRIMARY KEY,
+      player_id INTEGER NOT NULL UNIQUE REFERENCES players(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
   `);
 }
 
@@ -246,6 +253,98 @@ function issueToken(playerId) {
   );
 }
 
+
+function readCookie(req, name) {
+  const part = (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(name + '='));
+  return part ? decodeURIComponent(part.slice(name.length + 1)) : '';
+}
+
+app.get('/auth/google', (req, res) => {
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) return res.status(503).send('Google Login is not configured yet. Please use email login for now.');
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI || (req.protocol + '://' + req.get('host') + '/auth/google/callback');
+  const state = jwt.sign({ purpose: 'google_oauth', nonce: crypto.randomBytes(18).toString('hex') }, process.env.JWT_SECRET, { expiresIn: '10m' });
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.search = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' }).toString();
+  res.redirect(url.toString());
+});
+
+app.get('/auth/google/callback', async (req, res) => {
+  try {
+    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) throw new Error('Google Login is not configured.');
+    const state = jwt.verify(String(req.query.state || ''), process.env.JWT_SECRET);
+    if (state.purpose !== 'google_oauth') throw new Error('Invalid Google sign-in state.');
+    if (req.query.error) throw new Error('Google sign-in was cancelled.');
+    const code = cleanText(String(req.query.code || ''), 2048);
+    if (!code) throw new Error('Google did not return an authorization code.');
+    const redirectUri = process.env.GOOGLE_REDIRECT_URI || (req.protocol + '://' + req.get('host') + '/auth/google/callback');
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code, client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: 'authorization_code' })
+    });
+    const tokenData = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokenData.access_token) throw new Error('Google token exchange failed.');
+    const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + tokenData.access_token } });
+    const profile = await profileResponse.json();
+    if (!profileResponse.ok || !profile.email || profile.email_verified !== true) throw new Error('A verified Google email is required.');
+    const email = cleanText(profile.email, 160).toLowerCase();
+    const linked = await queryOne('SELECT player_id FROM google_accounts WHERE google_sub=$1', [profile.sub]);
+    const player = linked || await queryOne('SELECT id FROM players WHERE email=$1', [email]);
+    const purpose = linked ? 'google_login' : (player ? 'google_link' : 'google_signup');
+    const exchange = purpose === 'google_login'
+      ? jwt.sign({ purpose, player_id: linked.player_id }, process.env.JWT_SECRET, { expiresIn: '2m' })
+      : jwt.sign({ purpose, email, google_sub: profile.sub, name: cleanText(profile.name || profile.given_name || 'Player', 60) }, process.env.JWT_SECRET, { expiresIn: '5m' });
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    res.setHeader('Set-Cookie', 'sf_google_exchange=' + encodeURIComponent(exchange) + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + (player ? 120 : 300) + secure);
+    res.redirect('/?google=1#accountPage');
+  } catch (error) {
+    res.redirect('/?google_error=' + encodeURIComponent(error.message || 'Google sign-in failed.') + '#accountPage');
+  }
+});
+
+app.post('/api/auth/google/exchange', (req, res) => {
+  const raw = readCookie(req, 'sf_google_exchange');
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', 'sf_google_exchange=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' + secure);
+  try {
+    if (!raw) throw new Error('Google sign-in expired. Please try again.');
+    const payload = jwt.verify(raw, process.env.JWT_SECRET);
+    if (payload.purpose === 'google_login' && payload.player_id) return res.json({ token: issueToken(payload.player_id) });
+    if (payload.purpose === 'google_signup' && payload.email) return res.json({ needs_profile: true, google_ticket: raw, email: payload.email, name: payload.name || 'Player' });
+    if (payload.purpose === 'google_link' && payload.email) return res.json({ needs_link: true, google_ticket: raw, email: payload.email });
+    throw new Error('Invalid Google sign-in response.');
+  } catch (error) { res.status(401).json({ error: error.message || 'Google sign-in failed.' }); }
+});
+
+app.post('/api/auth/google/complete', async (req, res) => {
+  try {
+    const ticket = jwt.verify(String(req.body.google_ticket || ''), process.env.JWT_SECRET);
+    if (ticket.purpose !== 'google_signup' || !ticket.email) throw new Error('Google sign-in expired. Please try again.');
+    const ff_uid = cleanText(String(req.body.ff_uid || ''), 40);
+    const name = cleanText(req.body.name || ticket.name || 'Player', 60);
+    if (!name || !ff_uid) return res.status(400).json({ error: 'Enter your player name and Free Fire UID to finish account setup.' });
+    const existing = await queryOne('SELECT id FROM players WHERE email=$1', [ticket.email]);
+    if (existing) return res.json({ token: issueToken(existing.id), message: 'Welcome back to SOULFIRE!' });
+    const passwordHash = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 12);
+    const info = await query('INSERT INTO players(name,email,ff_uid,password,coins) VALUES($1,$2,$3,$4,0) RETURNING id', [name, ticket.email, ff_uid, passwordHash]);
+    await query('INSERT INTO google_accounts(google_sub,player_id,email) VALUES($1,$2,$3)', [ticket.google_sub, info.rows[0].id, ticket.email]);
+    res.json({ token: issueToken(info.rows[0].id), message: 'Google account created. Welcome to SOULFIRE!' });
+  } catch (error) {
+    res.status(400).json({ error: error.code === '23505' ? 'This Free Fire UID is already linked to another account.' : (error.message || 'Could not finish Google account setup.') });
+  }
+});
+
+app.post('/api/auth/google/link', auth, async (req, res) => {
+  try {
+    const ticket = jwt.verify(String(req.body.google_ticket || ''), process.env.JWT_SECRET);
+    if (ticket.purpose !== 'google_link' || !ticket.google_sub || !ticket.email) throw new Error('Google linking request expired. Please try again.');
+    const player = await queryOne('SELECT id,email FROM players WHERE id=$1', [req.player.id]);
+    if (!player || player.email.toLowerCase() !== ticket.email.toLowerCase()) return res.status(403).json({ error: 'Login with the SOULFIRE account that uses this same Google email, then link again.' });
+    await query('INSERT INTO google_accounts(google_sub,player_id,email) VALUES($1,$2,$3)', [ticket.google_sub, player.id, player.email]);
+    res.json({ message: 'Google Login linked to your SOULFIRE account. You can use it next time.' });
+  } catch (error) { res.status(400).json({ error: error.code === '23505' ? 'This Google account or SOULFIRE player is already linked.' : (error.message || 'Could not link Google account.') }); }
+});
+
 function cleanText(value, max = 200) {
   return typeof value === 'string'
     ? value.trim().slice(0, max)
@@ -289,7 +388,8 @@ app.get('/api/config', async (req, res) => {
     starting_coins: 0,
     whatsapp_number: process.env.WHATSAPP_NUMBER || '919661954073',
     whatsapp_community: 'https://chat.whatsapp.com/FT98fdcWdS21s3SxEk6sQk',
-    real_money_enabled: false
+    real_money_enabled: false,
+    google_enabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
   });
 });
 

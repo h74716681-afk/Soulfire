@@ -155,8 +155,9 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 <header>
  <div class="brand">SOULFIRE <span>ESPORTS</span></div>
  <nav>
+  <button data-page="guidePage">How to Join</button>
   <button data-page="matchesPage">Matches</button>
-  <button data-page="accountPage">Account / Wallet</button>
+  <button data-page="accountPage">My Account</button>
   <button data-page="leaderboardPage">Leaderboard</button>
   <button data-page="organizerPage">Organizer</button>
  </nav>
@@ -216,6 +217,19 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
  </div>
 </section>
 
+<!-- PLAYER GUIDE PAGE -->
+<section class="page" id="guidePage">
+ <h2 class="section-title">HOW TO PLAY ON SOULFIRE</h2>
+ <p class="muted">New player? Follow these steps. You can return here any time.</p>
+ <div class="grid">
+  <article class="card"><span class="tag">STEP 01</span><h3>Create or open your account</h3><p>Use Continue with Google or create an account with your email, player name, Free Fire UID and password. Google sign-in asks for your Free Fire UID the first time.</p><button class="btn" onclick="openAccount()">Open my account</button></article>
+  <article class="card"><span class="tag">STEP 02</span><h3>Check your profile and coins</h3><p>After login, confirm your player name, Free Fire UID and SOUL COINS balance. Entry fees are shown on each match card before you register.</p><button class="btn secondary" onclick="openAccount()">View profile & wallet</button></article>
+  <article class="card"><span class="tag">STEP 03</span><h3>Find and join a match</h3><p>Open Matches, choose a category, select a scheduled match, choose a free position if asked, enter team details if needed, then press Join Match and confirm.</p><button class="btn" onclick="showPage('matchesPage')">Browse matches</button></article>
+  <article class="card"><span class="tag">STEP 04</span><h3>Find your room details</h3><p>Open My Account → My Entries. Room ID and password appear during the final 6 minutes before the match, after the organizer adds them.</p><button class="btn secondary" onclick="openAccount()">View my entries</button></article>
+ </div>
+ <div class="card" style="margin-top:14px"><h3>Common questions</h3><details><summary>I cannot join a match</summary><p>Check that you are logged in, registration is open, the match has not started, your SOUL COINS balance covers the entry fee, and any required position/team fields are filled.</p></details><details><summary>My coins are not enough</summary><p>Contact the organizer through the WhatsApp link in My Account. SOUL COINS are virtual points; this site does not process automatic cash purchases or withdrawals.</p></details><details><summary>Where is my room ID/password?</summary><p>Go to My Account → My Entries. Room details are hidden until the final 6 minutes before the match and only appear after the organizer has saved them.</p></details><details><summary>I forgot my password</summary><p>Use Google Login if your verified Google email matches your existing account, or contact the organizer for account help. Do not share your password or OTP.</p></details></div>
+</section>
+
 <!-- MATCHES PAGE -->
 <section class="page" id="matchesPage">
  <h2 class="section-title">MATCH CATEGORIES</h2>
@@ -243,6 +257,9 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 <!-- ACCOUNT PAGE -->
 <section class="page" id="accountPage">
  <h2 class="section-title">PLAYER ACCOUNT</h2>
+ <div class="card" style="margin-bottom:14px"><span class="tag">NEW PLAYER?</span><h3>Start here — your account, wallet and matches</h3><p>1. Sign in or create your account. 2. Check your Free Fire UID and SOUL COINS. 3. Join a scheduled match. 4. Return here to see your entry and room details.</p><button class="btn secondary" onclick="showPage('guidePage')">Read the step-by-step guide</button></div>
+ <div id="googleLinkPanel" class="card" hidden style="margin-bottom:14px"><h3>Link Google to your existing account</h3><p class="muted">For account security, sign in with your existing SOULFIRE email/password first. The Google email must match your account email.</p><button class="btn" id="linkGoogleBtn" type="button">Link this Google account</button></div>
+ <div id="googleProfileSetup" class="card" hidden style="margin-bottom:14px"><h3>Finish your Google account setup</h3><p class="muted">Your Google email is verified. Add your player name and Free Fire UID to create your SOULFIRE player profile.</p><form id="googleCompleteForm"><label>Player name</label><input id="googlePlayerName" name="name" required maxlength="60"><label>Google email</label><input id="googlePlayerEmail" type="email" readonly><label>Free Fire UID</label><input name="ff_uid" required maxlength="40"><button class="btn">Finish account setup</button></form></div>
 
  <div class="grid">
   <div class="card">
@@ -266,6 +283,9 @@ footer{text-align:center;padding:22px;color:#9ba5b5;border-top:1px solid #28303d
 
   <div class="card">
    <h3>Player Login</h3>
+   <a class="btn" id="googleLogin" href="/auth/google" style="display:block;text-align:center;text-decoration:none;margin-bottom:12px">Continue with Google</a>
+   <p class="muted" id="googleLoginHelp">Google Login is being configured. You can use email and password for now.</p>
+   <div class="muted" style="text-align:center;margin:10px">— OR USE EMAIL —</div>
    <form id="login">
     <label>Email</label>
     <input name="email" type="email" required>
@@ -579,8 +599,9 @@ async function loadCategory() {
     <p class="muted">Tournament ID: ${t.id} · Max players: ${t.max_players}</p>
     ${publicResults}
     ${slotUI}${teamUI}
+    <p class="notice-small">How to join: sign in → choose a free position/team if requested → press Join Match → confirm the entry fee.</p>
     ${t.status === 'upcoming' && t.registration_open
-      ? `<button class="btn" onclick="joinTournament(${t.id})">REGISTER</button>`
+      ? `<button class="btn" onclick="joinTournament(${t.id})">JOIN MATCH</button>`
       : '<span class="muted">Registration unavailable</span>'}
    </article>`;
   }));
@@ -588,6 +609,7 @@ async function loadCategory() {
  } catch(error) { msg(error.message); }
 }
 async function joinTournament(id) {
+ if (!token) { msg('Please login or create your player account first.'); openAccount(); return; }
  try {
   const body = {};
   const slot = document.getElementById('slot-' + id);
@@ -607,6 +629,8 @@ async function joinTournament(id) {
   await loadProfile(); await loadWalletHistory(); await loadMyEntries(); await loadCategory();
  } catch(error) { msg(error.message); }
 }
+function openAccount() { showPage('accountPage'); }
+
 // Signup and login
 async function authForm(form, url) {
  const data = Object.fromEntries(new FormData(form));
@@ -932,7 +956,28 @@ async function saveAvatar(){try{const avatar=$('#avatarChoice').value;await api(
 
 // Manual contact flow. Real-money purchase and withdrawal routes remain disabled.
 async function loadWalletRequests(){if($('#walletRequests'))$('#walletRequests').textContent='Contact the organizer for wallet assistance.';}
-async function loadUPIConfig(){try{const c=await api('/config'),box=$('#buyCoinsContact'),withdraw=$('#withdrawCoinsContact');if(c.whatsapp_number){const digits=c.whatsapp_number.replace(/\D/g,'');const href=`https://wa.me/${digits}?text=${encodeURIComponent('Hello SOULFIRE admin, I need help with my SOUL COINS. My Player ID / registered Gmail is: ')}`;const link=`<a class="btn" target="_blank" rel="noopener noreferrer" href="${href}">WhatsApp ${digits}</a>`;box.innerHTML=link+`<p class="muted">Message this number with your Player ID or registered Gmail for a manual wallet top-up request.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;if(withdraw)withdraw.innerHTML=link+`<p class="muted">Send your Player ID, Gmail and requested amount. Payouts are not processed automatically.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;}else{box.textContent='Organizer WhatsApp is not configured.';if(withdraw)withdraw.textContent='Organizer WhatsApp is not configured.';}}catch(e){$('#buyCoinsContact').textContent=e.message;}}
+async function loadUPIConfig(){try{const c=await api('/config'),box=$('#buyCoinsContact'),withdraw=$('#withdrawCoinsContact');const googleButton=$('#googleLogin');if(googleButton){googleButton.hidden=!c.google_enabled;$('#googleLoginHelp').textContent=c.google_enabled?'Use your verified Google email. First-time players will add their Free Fire UID.':'Google Login is being configured. You can use email and password for now.';}if(c.whatsapp_number){const digits=c.whatsapp_number.replace(/\D/g,'');const href=`https://wa.me/${digits}?text=${encodeURIComponent('Hello SOULFIRE admin, I need help with my SOUL COINS. My Player ID / registered Gmail is: ')}`;const link=`<a class="btn" target="_blank" rel="noopener noreferrer" href="${href}">WhatsApp ${digits}</a>`;box.innerHTML=link+`<p class="muted">Message this number with your Player ID or registered Gmail for a manual wallet top-up request.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;if(withdraw)withdraw.innerHTML=link+`<p class="muted">Send your Player ID, Gmail and requested amount. Payouts are not processed automatically.</p><a target="_blank" rel="noopener noreferrer" href="${c.whatsapp_community}">Join SOULFIRE WhatsApp Community</a>`;}else{box.textContent='Organizer WhatsApp is not configured.';if(withdraw)withdraw.textContent='Organizer WhatsApp is not configured.';}}catch(e){$('#buyCoinsContact').textContent=e.message;}}
+async function handleGoogleReturn() {
+ const params=new URLSearchParams(location.search);
+ if(params.has('google_error')){msg(params.get('google_error'));history.replaceState({},'','/#accountPage');openAccount();return;}
+ if(!params.has('google'))return;
+ history.replaceState({},'','/#accountPage');
+ try{
+  const result=await api('/auth/google/exchange',{method:'POST',body:JSON.stringify({})});
+  if(result.token){token=result.token;localStorage.setItem('sf_token',token);openAccount();await loadProfile();msg('Google login successful.');}
+  else if(result.needs_profile){googleSignupTicket=result.google_ticket;$('#googlePlayerName').value=result.name||'Player';$('#googlePlayerEmail').value=result.email;$('#googleProfileSetup').hidden=false;openAccount();msg('One more step: add your Free Fire UID.');}
+  else if(result.needs_link){googleLinkTicket=result.google_ticket;$('#googleLinkPanel').hidden=false;openAccount();msg('Login with your existing SOULFIRE email first, then link Google.');}
+ }catch(error){msg(error.message);openAccount();}
+}
+let googleSignupTicket='';
+let googleLinkTicket='';
+$('#linkGoogleBtn').onclick=async()=>{try{const result=await api('/auth/google/link',{method:'POST',body:JSON.stringify({google_ticket:googleLinkTicket})});googleLinkTicket='';$('#googleLinkPanel').hidden=true;msg(result.message||'Google account linked.');}catch(error){msg(error.message);}};
+$('#googleCompleteForm').onsubmit=async event=>{
+ event.preventDefault();
+ try{const data=Object.fromEntries(new FormData(event.target));data.google_ticket=googleSignupTicket;const result=await api('/auth/google/complete',{method:'POST',body:JSON.stringify(data)});token=result.token;localStorage.setItem('sf_token',token);googleSignupTicket='';$('#googleProfileSetup').hidden=true;event.target.reset();await loadProfile();msg(result.message||'Account ready.');}
+ catch(error){msg(error.message);}
+};
+
 // Initial setup
 function setup() {
  renderGCs();
@@ -950,6 +995,7 @@ function setup() {
  loadLeaders();
  loadUPIConfig();
  loadAnnouncements();
+ handleGoogleReturn();
 
  const video = $('#natureVideo');
  video.play().catch(() => {});
