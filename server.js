@@ -169,7 +169,13 @@ WHERE position IS NOT NULL
     CREATE INDEX IF NOT EXISTS idx_wallet_requests_player_id ON wallet_requests(player_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_registrations_tournament_id ON registrations(tournament_id);
     CREATE INDEX IF NOT EXISTS idx_results_tournament_id ON results(tournament_id);
-    CREATE INDEX IF NOT EXISTS idx_tournaments_match_time ON tournaments(match_time, id DESC)
+    CREATE INDEX IF NOT EXISTS idx_tournaments_match_time ON tournaments(match_time, id DESC);
+    CREATE TABLE IF NOT EXISTS google_accounts (
+      google_sub TEXT PRIMARY KEY,
+      player_id INTEGER NOT NULL UNIQUE REFERENCES players(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
   `);
 }
 
@@ -282,10 +288,12 @@ app.get('/auth/google/callback', async (req, res) => {
     const profile = await profileResponse.json();
     if (!profileResponse.ok || !profile.email || profile.email_verified !== true) throw new Error('A verified Google email is required.');
     const email = cleanText(profile.email, 160).toLowerCase();
-    const player = await queryOne('SELECT id FROM players WHERE email=$1', [email]);
-    const exchange = player
-      ? jwt.sign({ purpose: 'google_login', player_id: player.id }, process.env.JWT_SECRET, { expiresIn: '2m' })
-      : jwt.sign({ purpose: 'google_signup', email, name: cleanText(profile.name || profile.given_name || 'Player', 60) }, process.env.JWT_SECRET, { expiresIn: '5m' });
+    const linked = await queryOne('SELECT player_id FROM google_accounts WHERE google_sub=$1', [profile.sub]);
+    const player = linked || await queryOne('SELECT id FROM players WHERE email=$1', [email]);
+    const purpose = linked ? 'google_login' : (player ? 'google_link' : 'google_signup');
+    const exchange = purpose === 'google_login'
+      ? jwt.sign({ purpose, player_id: linked.player_id }, process.env.JWT_SECRET, { expiresIn: '2m' })
+      : jwt.sign({ purpose, email, google_sub: profile.sub, name: cleanText(profile.name || profile.given_name || 'Player', 60) }, process.env.JWT_SECRET, { expiresIn: '5m' });
     const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
     res.setHeader('Set-Cookie', 'sf_google_exchange=' + encodeURIComponent(exchange) + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + (player ? 120 : 300) + secure);
     res.redirect('/?google=1#accountPage');
@@ -303,6 +311,7 @@ app.post('/api/auth/google/exchange', (req, res) => {
     const payload = jwt.verify(raw, process.env.JWT_SECRET);
     if (payload.purpose === 'google_login' && payload.player_id) return res.json({ token: issueToken(payload.player_id) });
     if (payload.purpose === 'google_signup' && payload.email) return res.json({ needs_profile: true, google_ticket: raw, email: payload.email, name: payload.name || 'Player' });
+    if (payload.purpose === 'google_link' && payload.email) return res.json({ needs_link: true, google_ticket: raw, email: payload.email });
     throw new Error('Invalid Google sign-in response.');
   } catch (error) { res.status(401).json({ error: error.message || 'Google sign-in failed.' }); }
 });
@@ -318,10 +327,22 @@ app.post('/api/auth/google/complete', async (req, res) => {
     if (existing) return res.json({ token: issueToken(existing.id), message: 'Welcome back to SOULFIRE!' });
     const passwordHash = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 12);
     const info = await query('INSERT INTO players(name,email,ff_uid,password,coins) VALUES($1,$2,$3,$4,0) RETURNING id', [name, ticket.email, ff_uid, passwordHash]);
+    await query('INSERT INTO google_accounts(google_sub,player_id,email) VALUES($1,$2,$3)', [ticket.google_sub, info.rows[0].id, ticket.email]);
     res.json({ token: issueToken(info.rows[0].id), message: 'Google account created. Welcome to SOULFIRE!' });
   } catch (error) {
     res.status(400).json({ error: error.code === '23505' ? 'This Free Fire UID is already linked to another account.' : (error.message || 'Could not finish Google account setup.') });
   }
+});
+
+app.post('/api/auth/google/link', auth, async (req, res) => {
+  try {
+    const ticket = jwt.verify(String(req.body.google_ticket || ''), process.env.JWT_SECRET);
+    if (ticket.purpose !== 'google_link' || !ticket.google_sub || !ticket.email) throw new Error('Google linking request expired. Please try again.');
+    const player = await queryOne('SELECT id,email FROM players WHERE id=$1', [req.player.id]);
+    if (!player || player.email.toLowerCase() !== ticket.email.toLowerCase()) return res.status(403).json({ error: 'Login with the SOULFIRE account that uses this same Google email, then link again.' });
+    await query('INSERT INTO google_accounts(google_sub,player_id,email) VALUES($1,$2,$3)', [ticket.google_sub, player.id, player.email]);
+    res.json({ message: 'Google Login linked to your SOULFIRE account. You can use it next time.' });
+  } catch (error) { res.status(400).json({ error: error.code === '23505' ? 'This Google account or SOULFIRE player is already linked.' : (error.message || 'Could not link Google account.') }); }
 });
 
 function cleanText(value, max = 200) {
